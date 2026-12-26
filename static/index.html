@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My AI Chat</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; background: #f4f4f5; margin: 0; height: 100vh; display: flex; }
+
+    /* Sidebar */
+    #sidebar { width: 260px; background: #fff; border-right: 1px solid #ddd; display: flex; flex-direction: column; flex-shrink: 0; }
+    #newChat { margin: 0.8rem; width: calc(100% - 1.6rem); }
+    #chatList { flex: 1; overflow-y: auto; padding: 0 0.5rem 0.8rem; }
+    .chat-item { display: flex; align-items: center; gap: 0.3rem; padding: 0.55rem 0.7rem; border-radius: 8px; cursor: pointer; font-size: 0.95rem; }
+    .chat-item:hover { background: #f0f0f2; }
+    .chat-item.active { background: #e0e7ff; }
+    .chat-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .del { background: none; color: #888; padding: 0 0.3rem; font-size: 1rem; opacity: 0; }
+    .chat-item:hover .del, .chat-item.active .del { opacity: 1; }
+    .del:hover { background: none; color: #c00; }
+    #overlay { display: none; }
+
+    /* Main chat area */
+    .main { flex: 1; display: flex; justify-content: center; min-width: 0; }
+    .app { width: 100%; max-width: 700px; height: 100vh; display: flex; flex-direction: column; }
+    .topbar { display: flex; align-items: center; gap: 0.6rem; padding: 0 1rem; }
+    h1 { font-size: 1.3rem; padding: 1rem 0; margin: 0; }
+    #menuBtn { display: none; background: #e5e7eb; color: #111; padding: 0.4rem 0.7rem; }
+    #log { flex: 1; overflow-y: auto; padding: 0 1rem; }
+    .empty { text-align: center; color: #888; margin-top: 30vh; }
+    .row { display: flex; margin: 0.5rem 0; }
+    .row.anim { animation: fadeIn 0.25s ease; }
+    .row.user { justify-content: flex-end; }
+    .msg { padding: 0.6rem 0.9rem; border-radius: 10px; max-width: 85%; width: fit-content; white-space: pre-wrap; word-wrap: break-word; }
+    .user .msg { background: #2563eb; color: white; }
+    .bot .msg { background: white; border: 1px solid #ddd; }
+    .thumb { max-width: 180px; max-height: 180px; border-radius: 6px; display: block; margin-bottom: 0.4rem; }
+    .file-tag { font-size: 0.85rem; opacity: 0.85; margin-bottom: 0.3rem; }
+
+    /* Queued messages */
+    .row.queued .msg { opacity: 0.65; }
+    .queue-tag { font-size: 0.8rem; margin-top: 0.35rem; }
+    .queue-tag button { background: none; color: inherit; padding: 0; margin-left: 0.5rem; font-size: 0.8rem; text-decoration: underline; border-radius: 0; }
+
+    #attachments { padding: 0 1rem; font-size: 0.9rem; color: #444; }
+    #attachments span { margin-right: 0.8rem; }
+    form { display: flex; gap: 0.5rem; padding: 1rem; align-items: flex-end; }
+    textarea { flex: 1; padding: 0.7rem; font-size: 1rem; font-family: inherit; line-height: 1.4; border: 1px solid #ccc; border-radius: 8px; resize: none; max-height: 200px; overflow-y: auto; }
+    button { padding: 0.7rem 1rem; border: none; border-radius: 8px; background: #2563eb; color: white; cursor: pointer; font-size: 1rem; }
+    button:disabled { background: #999; }
+    #attachBtn { background: #e5e7eb; color: #111; padding: 0.7rem 0.8rem; }
+    #fileInput { display: none; }
+
+    /* Typing indicator */
+    .typing .msg { display: flex; gap: 5px; align-items: center; padding: 0.8rem 1rem; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #9ca3af; animation: bounce 1.2s infinite ease-in-out; }
+    .dot:nth-child(2) { animation-delay: 0.15s; }
+    .dot:nth-child(3) { animation-delay: 0.3s; }
+
+    @keyframes bounce {
+      0%, 80%, 100% { transform: translateY(0); opacity: 0.4; }
+      40% { transform: translateY(-6px); opacity: 1; }
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Phones: sidebar slides in */
+    @media (max-width: 760px) {
+      #sidebar { position: fixed; left: 0; top: 0; bottom: 0; z-index: 20; transform: translateX(-100%); transition: transform 0.2s; }
+      #sidebar.open { transform: none; box-shadow: 2px 0 12px rgba(0,0,0,0.2); }
+      #overlay.show { display: block; position: fixed; inset: 0; background: rgba(0,0,0,0.3); z-index: 10; }
+      #menuBtn { display: inline-block; }
+    }
+  </style>
+</head>
+<body>
+  <div id="sidebar">
+    <button id="newChat">+ New chat</button>
+    <div id="chatList"></div>
+  </div>
+  <div id="overlay"></div>
+
+  <div class="main">
+    <div class="app">
+      <div class="topbar">
+        <button id="menuBtn" title="Chats">☰</button>
+        <h1>Chat with my AI</h1>
+      </div>
+      <div id="log"></div>
+      <div id="attachments"></div>
+      <form id="form">
+        <button type="button" id="attachBtn" title="Attach file">📎</button>
+        <input type="file" id="fileInput" multiple accept=".txt,.md,.py,.js,.json,.csv,.html,.css,.xml,.log,.png,.jpg,.jpeg,.webp,.gif">
+        <textarea id="input" rows="1" placeholder="Type a message..."></textarea>
+        <button id="send">Send</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const log = document.getElementById("log");
+    const form = document.getElementById("form");
+    const input = document.getElementById("input");
+    const sendBtn = document.getElementById("send");
+    const attachBtn = document.getElementById("attachBtn");
+    const fileInput = document.getElementById("fileInput");
+    const attachmentsEl = document.getElementById("attachments");
+    const chatList = document.getElementById("chatList");
+    const sidebar = document.getElementById("sidebar");
+    const overlay = document.getElementById("overlay");
+
+    const STORE_KEY = "chats_v1";
+    const MAX_QUEUE = 5;     // how many messages can wait in line
+    let chats = {};          // id -> { id, title, updated, messages: [...] }
+    let currentId = null;
+    let busy = false;        // true while the bot is working on a reply
+    let loadingChatId = null;
+    let pending = [];        // attached files not sent yet
+    let queue = [];          // waiting messages: { chatId, msg }
+
+    // Random ID per browser, used by the server for the "remember that..." memory
+    let userId = null;
+    try { userId = localStorage.getItem("chatUserId"); } catch {}
+    if (!userId) {
+      userId = (window.crypto && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : "user-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+      try { localStorage.setItem("chatUserId", userId); } catch {}
+    }
+
+    const TEXT_EXT = /\.(txt|md|py|js|json|csv|html|css|xml|log)$/i;
+    const IMAGE_EXT = /\.(png|jpe?g|webp|gif)$/i;
+
+    /* ---------- Chat storage ---------- */
+
+    function newChatObj() {
+      const id = "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      return { id, title: "New chat", updated: Date.now(), messages: [] };
+    }
+
+    function titleFrom(msg) {
+      const t = ((msg.display || (msg.fileNames && msg.fileNames[0]) || "New chat") + "").trim();
+      return t.length > 40 ? t.slice(0, 40) + "…" : t;
+    }
+
+    function hasQueued(id) { return queue.some(j => j.chatId === id); }
+
+    function loadChats() {
+      try { chats = JSON.parse(localStorage.getItem(STORE_KEY) || "{}"); } catch { chats = {}; }
+      // Bring over a chat saved by an earlier version of this page
+      if (!Object.keys(chats).length) {
+        try {
+          const old = JSON.parse(localStorage.getItem("chatHistory") || "[]");
+          if (old.length) {
+            const c = newChatObj();
+            c.messages = old.map(m => ({ role: m.role, content: m.content, display: m.content }));
+            const first = c.messages.find(m => m.role === "user");
+            c.title = first ? titleFrom(first) : "New chat";
+            chats[c.id] = c;
+          }
+        } catch {}
+      }
+    }
+
+    function saveChats() {
+      try {
+        const slim = {};
+        for (const id in chats) {
+          const c = chats[id];
+          slim[id] = {
+            id: c.id, title: c.title, updated: c.updated,
+            // images are not saved (too big); text is
+            messages: c.messages.slice(-100).map(m => ({
+              role: m.role, content: m.content, display: m.display, fileNames: m.fileNames, error: m.error
+            }))
+          };
+        }
+        localStorage.setItem(STORE_KEY, JSON.stringify(slim));
+      } catch {}
+    }
+
+    /* ---------- Sidebar ---------- */
+
+    function openSidebar() { sidebar.classList.add("open"); overlay.classList.add("show"); }
+    function closeSidebar() { sidebar.classList.remove("open"); overlay.classList.remove("show"); }
+    document.getElementById("menuBtn").addEventListener("click", openSidebar);
+    overlay.addEventListener("click", closeSidebar);
+
+    function renderList() {
+      chatList.innerHTML = "";
+      Object.values(chats).sort((a, b) => b.updated - a.updated).forEach(c => {
+        const item = document.createElement("div");
+        item.className = "chat-item" + (c.id === currentId ? " active" : "");
+        const title = document.createElement("span");
+        title.className = "chat-title";
+        title.textContent = c.title;
+        const del = document.createElement("button");
+        del.className = "del";
+        del.textContent = "✕";
+        del.title = "Delete chat";
+        del.onclick = (e) => { e.stopPropagation(); deleteChat(c.id); };
+        item.onclick = () => switchChat(c.id);
+        item.append(title, del);
+        chatList.appendChild(item);
+      });
+    }
+
+    function dropIfEmpty(id) {
+      if (chats[id] && chats[id].messages.length === 0 && !hasQueued(id)) delete chats[id];
+    }
+
+    function startNewChat() {
+      const c = newChatObj();
+      chats[c.id] = c;
+      currentId = c.id;
+    }
+
+    function newChat() {
+      const cur = chats[currentId];
+      if (cur && cur.messages.length === 0 && !hasQueued(cur.id)) { closeSidebar(); input.focus(); return; }
+      const old = currentId;
+      startNewChat();
+      dropIfEmpty(old);
+      afterSwitch();
+    }
+
+    function switchChat(id) {
+      if (id === currentId) { closeSidebar(); return; }
+      const old = currentId;
+      currentId = id;
+      dropIfEmpty(old);
+      afterSwitch();
+    }
+
+    function deleteChat(id) {
+      if (!confirm("Delete this chat?")) return;
+      delete chats[id];
+      queue = queue.filter(j => j.chatId !== id);
+      if (id === currentId) {
+        const rest = Object.values(chats).sort((a, b) => b.updated - a.updated);
+        if (rest.length) currentId = rest[0].id; else startNewChat();
+      }
+      saveChats();
+      afterSwitch();
+    }
+
+    function afterSwitch() {
+      pending = [];
+      renderPending();
+      renderList();
+      renderChat();
+      closeSidebar();
+      saveChats();
+      input.focus();
+    }
+
+    document.getElementById("newChat").addEventListener("click", newChat);
+
+    /* ---------- Attachments ---------- */
+
+    attachBtn.addEventListener("click", () => fileInput.click());
+
+    fileInput.addEventListener("change", async () => {
+      for (const file of fileInput.files) {
+        if (IMAGE_EXT.test(file.name)) {
+          const dataUrl = await readAs(file, "dataURL");
+          pending.push({ name: file.name, kind: "image", dataUrl, base64: dataUrl.split(",")[1] });
+        } else if (TEXT_EXT.test(file.name)) {
+          const text = await readAs(file, "text");
+          pending.push({ name: file.name, kind: "text", text: text.slice(0, 20000) });
+        } else {
+          alert("Unsupported file: " + file.name);
+        }
+      }
+      fileInput.value = "";
+      renderPending();
+    });
+
+    function readAs(file, mode) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = reject;
+        mode === "text" ? r.readAsText(file) : r.readAsDataURL(file);
+      });
+    }
+
+    function renderPending() {
+      attachmentsEl.innerHTML = "";
+      pending.forEach((p, i) => {
+        const span = document.createElement("span");
+        span.textContent = "📄 " + p.name + " ✕";
+        span.style.cursor = "pointer";
+        span.title = "Click to remove";
+        span.onclick = () => { pending.splice(i, 1); renderPending(); };
+        attachmentsEl.appendChild(span);
+      });
+    }
+
+    /* ---------- Rendering messages ---------- */
+
+    function addMessage(text, who, opts = {}) {
+      const { images = [], fileNames = [], animate = false, onCancel = null } = opts;
+      const row = document.createElement("div");
+      row.className = "row " + who + (animate ? " anim" : "") + (onCancel ? " queued" : "");
+      const bubble = document.createElement("div");
+      bubble.className = "msg";
+      images.forEach(src => {
+        const img = document.createElement("img");
+        img.src = src;
+        img.className = "thumb";
+        bubble.appendChild(img);
+      });
+      if (fileNames.length) {
+        const tag = document.createElement("div");
+        tag.className = "file-tag";
+        tag.textContent = "📄 " + fileNames.join(", ");
+        bubble.appendChild(tag);
+      }
+      if (text) bubble.appendChild(document.createTextNode(text));
+      if (onCancel) {
+        const tag = document.createElement("div");
+        tag.className = "queue-tag";
+        tag.appendChild(document.createTextNode("⏳ Queued"));
+        const cancel = document.createElement("button");
+        cancel.type = "button";
+        cancel.textContent = "cancel";
+        cancel.onclick = onCancel;
+        tag.appendChild(cancel);
+        bubble.appendChild(tag);
+      }
+      row.appendChild(bubble);
+      log.appendChild(row);
+      return row;
+    }
+
+    function showTyping() {
+      const row = document.createElement("div");
+      row.className = "row bot typing anim";
+      row.innerHTML = '<div class="msg"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>';
+      log.appendChild(row);
+    }
+
+    function cancelJob(job) {
+      queue = queue.filter(j => j !== job);
+      renderChat();
+    }
+
+    // Draws the whole current chat: messages, then the typing bubble, then queued messages
+    function renderChat(animateLast = false) {
+      log.innerHTML = "";
+      const c = chats[currentId];
+      const queued = queue.filter(j => j.chatId === currentId);
+      const typingHere = busy && loadingChatId === currentId;
+
+      if (!c.messages.length && !queued.length && !typingHere) {
+        const hint = document.createElement("div");
+        hint.className = "empty";
+        hint.textContent = "Ask me anything to start a new chat.";
+        log.appendChild(hint);
+      }
+
+      c.messages.forEach((m, i) => {
+        addMessage(m.display !== undefined ? m.display : m.content,
+                   m.role === "user" ? "user" : "bot",
+                   { images: m.thumbs || [], fileNames: m.fileNames || [],
+                     animate: animateLast && i === c.messages.length - 1 });
+      });
+
+      if (typingHere) showTyping();
+
+      queued.forEach(job => {
+        addMessage(job.msg.display, "user",
+                   { images: job.msg.thumbs, fileNames: job.msg.fileNames, onCancel: () => cancelJob(job) });
+      });
+
+      log.scrollTop = log.scrollHeight;
+    }
+
+    /* ---------- Sending (with queue) ---------- */
+
+    function updateSendBtn() { sendBtn.textContent = busy ? "Queue" : "Send"; }
+
+    // Takes the next waiting message and gets a reply for it, one at a time
+    async function processNext() {
+      if (busy) return;
+      const job = queue.shift();
+      if (!job) return;
+
+      const chat = chats[job.chatId];
+      if (!chat) return processNext();   // chat was deleted while waiting
+
+      chat.messages.push(job.msg);
+      chat.updated = Date.now();
+      busy = true;
+      loadingChatId = chat.id;
+      updateSendBtn();
+      saveChats();
+      renderList();
+      if (chat.id === currentId) renderChat(true);
+
+      // The server only uses the last 10 messages anyway; failed replies are left out
+      const payload = chat.messages.filter(m => !m.error).slice(-10).map(m => {
+        const o = { role: m.role, content: m.content };
+        if (m.images) o.images = m.images;
+        return o;
+      });
+
+      let text, ok = false;
+      try {
+        const res = await fetch("/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ user_id: userId, messages: payload }),
+        });
+        const data = await res.json();
+        ok = !!data.reply;
+        text = data.reply || data.error || "Something went wrong.";
+      } catch {
+        text = "Network error. Please try again.";
+      }
+
+      busy = false;
+      loadingChatId = null;
+      updateSendBtn();
+
+      const c = chats[chat.id];
+      if (c) {
+        c.messages.push({ role: "assistant", content: text, error: !ok });
+        c.updated = Date.now();
+        saveChats();
+        renderList();
+        if (chat.id === currentId) renderChat(true);
+      }
+
+      processNext();   // start the next waiting message, if any
+    }
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const typed = input.value.trim();
+      if (!typed && pending.length === 0) return;
+
+      if (busy && queue.length >= MAX_QUEUE) {
+        alert("The queue is full (" + MAX_QUEUE + " waiting). Please wait for a reply first.");
+        return;
+      }
+
+      const chat = chats[currentId];
+
+      // Typed message + text file contents go to the model
+      let content = typed;
+      const thumbs = [];
+      const fileNames = [];
+      for (const p of pending) {
+        fileNames.push(p.name);
+        if (p.kind === "text") {
+          content += `\n\n--- Contents of ${p.name} ---\n${p.text}`;
+        } else {
+          thumbs.push(p.dataUrl);
+        }
+      }
+      if (!content.trim()) content = "Describe the attached image(s).";
+
+      const msg = { role: "user", content, display: typed, fileNames, thumbs };
+      const base64Images = pending.filter(p => p.kind === "image").map(p => p.base64);
+      if (base64Images.length) msg.images = base64Images;
+
+      if (chat.title === "New chat") chat.title = titleFrom(msg);
+
+      queue.push({ chatId: chat.id, msg });
+      pending = [];
+      renderPending();
+      input.value = "";
+      autoGrow();
+      renderList();
+
+      if (busy) renderChat();   // shows the new message as "Queued"
+      else processNext();       // nothing running, so start right away
+      input.focus();
+    });
+
+    /* ---------- Growing input box ---------- */
+
+    function autoGrow() {
+      input.style.height = "auto";
+      input.style.height = Math.min(input.scrollHeight + 2, 200) + "px";
+    }
+
+    input.addEventListener("input", autoGrow);
+
+    // Enter sends, Shift+Enter adds a new line
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        form.requestSubmit();
+      }
+    });
+
+    /* ---------- Start up ---------- */
+
+    loadChats();
+    const recent = Object.values(chats).sort((a, b) => b.updated - a.updated);
+    if (recent.length) currentId = recent[0].id; else startNewChat();
+    updateSendBtn();
+    renderList();
+    renderChat();
+    autoGrow();
+  </script>
+</body>
+</html>
