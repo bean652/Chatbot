@@ -5,7 +5,7 @@ app = Flask(__name__, static_folder="static")
 
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-MODEL = "llama-3.1-8b-instant"
+MODEL = "openai/gpt-oss-20b"
 BASE_PROMPT = (
     "You are a friendly, helpful assistant. Keep answers concise. "
     "You were made by Lee. If someone asks who made you or who created you, say Lee. "
