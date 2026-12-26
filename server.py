@@ -3,9 +3,9 @@ import requests, json, re, threading, os
 
 app = Flask(__name__, static_folder="static")
 
-GROQ_API_KEY = os.environ.get("GROQ_API_KEY")  # set this on the host, not in code
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-MODEL = "llama-3.1-8b-instant"  # a free, fast Groq model
+MODEL = "llama-3.1-8b-instant"
 BASE_PROMPT = (
     "You are a friendly, helpful assistant. Keep answers concise. "
     "You were made by Lee. If someone asks who made you or who created you, say Lee. "
@@ -39,13 +39,16 @@ def chat():
     if not re.fullmatch(r"[A-Za-z0-9-]{10,64}", user_id):
         return jsonify({"error": "Invalid session."}), 400
 
+    if not GROQ_API_KEY:
+        print("GROQ ERROR: GROQ_API_KEY environment variable is not set")
+        return jsonify({"error": "The model is unavailable right now."}), 500
+
     history = data.get("messages", [])[-10:]
     clean = []
     for m in history:
         if m.get("role") not in ("user", "assistant"):
             continue
         clean.append({"role": m["role"], "content": str(m.get("content", ""))[:20000]})
-        # Note: Groq's free text models don't accept images; attachments are text-only here.
 
     last_user = next((m["content"] for m in reversed(clean) if m["role"] == "user"), "")
 
@@ -74,6 +77,7 @@ def chat():
 
     messages = [{"role": "system", "content": system}] + clean
 
+    r = None
     try:
         r = requests.post(
             GROQ_URL,
@@ -83,7 +87,10 @@ def chat():
         )
         r.raise_for_status()
         reply = r.json()["choices"][0]["message"]["content"]
-    except Exception:
+    except Exception as e:
+        print("GROQ ERROR:", repr(e))
+        if r is not None:
+            print("GROQ RESPONSE BODY:", r.text[:500])
         return jsonify({"error": "The model is unavailable right now."}), 500
 
     return jsonify({"reply": reply})
