@@ -5,12 +5,13 @@ app = Flask(__name__, static_folder="static")
 
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-MODEL = "openai/gpt-oss-20b"
+MODEL = "llama-3.3-70b-versatile"
 BASE_PROMPT = (
     "You are a friendly, helpful assistant. Keep answers concise. "
     "You were made by Lee. If someone asks who made you or who created you, say Lee. "
     "If someone asks who is Domino, say Domino? More like Dumbino, or something along those lines as long as it includes Dumbino"
     "Never say you were made by anyone else."
+    "If someone asks what model are you, explain you are a modified llama ai bot by Lee"
 )
 
 MEMORY_FILE = "memory.json"
