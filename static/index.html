@@ -40,6 +40,16 @@
     #menuOverlay { display: none; }
     #menuOverlay.show { display: block; position: fixed; inset: 0; z-index: 25; }
 
+    /* Delete confirmation modal */
+    #confirmOverlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.4); z-index: 60; align-items: center; justify-content: center; }
+    #confirmOverlay.show { display: flex; }
+    #confirmBox { background: #fff; border-radius: 12px; padding: 1.4rem; width: 320px; max-width: calc(100vw - 2rem); box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
+    #confirmBox h2 { margin: 0 0 0.5rem; font-size: 1.1rem; }
+    #confirmBox p { margin: 0 0 1.1rem; color: #444; font-size: 0.92rem; line-height: 1.4; }
+    #confirmBox .buttons { display: flex; justify-content: flex-end; gap: 0.6rem; }
+    #confirmBox .cancelBtn { background: #e5e7eb; color: #111; }
+    #confirmBox .deleteBtn { background: #dc2626; }
+
     #toast { position: fixed; bottom: 1.2rem; left: 50%; transform: translateX(-50%) translateY(20px); background: #222; color: #fff; padding: 0.6rem 1rem; border-radius: 8px; font-size: 0.9rem; opacity: 0; pointer-events: none; transition: all 0.25s; z-index: 50; }
     #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
@@ -67,12 +77,14 @@
 
     #attachments { padding: 0 1rem; font-size: 0.9rem; color: #444; }
     #attachments span { margin-right: 0.8rem; }
-    form { display: flex; gap: 0.5rem; padding: 1rem; align-items: flex-end; }
+    form { display: flex; gap: 0.5rem; padding: 0.6rem 1rem; align-items: flex-end; }
     textarea { flex: 1; padding: 0.7rem; font-size: 1rem; font-family: inherit; line-height: 1.4; border: 1px solid #ccc; border-radius: 8px; resize: none; max-height: 200px; overflow-y: auto; }
     button { padding: 0.7rem 1rem; border: none; border-radius: 8px; background: #2563eb; color: white; cursor: pointer; font-size: 1rem; }
     button:disabled { background: #999; }
     #attachBtn { background: #e5e7eb; color: #111; padding: 0.7rem 0.8rem; }
     #fileInput { display: none; }
+
+    #disclaimer { text-align: center; font-size: 0.75rem; color: #999; padding: 0 1rem 0.8rem; }
 
     /* Typing indicator */
     .typing .msg { display: flex; gap: 5px; align-items: center; padding: 0.8rem 1rem; }
@@ -106,6 +118,18 @@
   </div>
   <div id="overlay"></div>
   <div id="menuOverlay"></div>
+
+  <div id="confirmOverlay">
+    <div id="confirmBox">
+      <h2>Delete this chat?</h2>
+      <p id="confirmText">This can't be undone.</p>
+      <div class="buttons">
+        <button type="button" class="cancelBtn" id="confirmCancel">Cancel</button>
+        <button type="button" class="deleteBtn" id="confirmDelete">Delete</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast"></div>
 
   <div class="main">
@@ -122,6 +146,9 @@
         <textarea id="input" rows="1" placeholder="Type a message..."></textarea>
         <button id="send">Send</button>
       </form>
+      <div id="disclaimer">
+        This AI chatbot can make mistakes. Conversations may be reviewed to improve the bot — avoid sharing sensitive personal information.
+      </div>
     </div>
   </div>
 
@@ -190,7 +217,6 @@
 
     function loadChats() {
       try { chats = JSON.parse(localStorage.getItem(STORE_KEY) || "{}"); } catch { chats = {}; }
-      // Bring over a chat saved by an earlier version of this page
       if (!Object.keys(chats).length) {
         try {
           const old = JSON.parse(localStorage.getItem("chatHistory") || "[]");
@@ -203,7 +229,6 @@
           }
         } catch {}
       }
-      // Make sure older saved chats have a "pinned" field
       Object.values(chats).forEach(c => { if (c.pinned === undefined) c.pinned = false; });
     }
 
@@ -214,7 +239,6 @@
           const c = chats[id];
           slim[id] = {
             id: c.id, title: c.title, updated: c.updated, pinned: !!c.pinned,
-            // images are not saved (too big); text is
             messages: c.messages.slice(-100).map(m => ({
               role: m.role, content: m.content, display: m.display, fileNames: m.fileNames, error: m.error
             }))
@@ -316,7 +340,7 @@
     }
 
     function startRename(id) {
-      renderList(id);   // redraw with this one chat in "editing" mode
+      renderList(id);
       const box = chatList.querySelector(`[data-rename="${id}"]`);
       if (box) { box.focus(); box.select(); }
     }
@@ -326,6 +350,45 @@
       if (trimmed) c.title = trimmed.length > 60 ? trimmed.slice(0, 60) + "…" : trimmed;
       saveChats();
       renderList();
+    }
+
+    /* ---------- Delete confirmation modal ---------- */
+
+    function deleteChat(id) {
+      const c = chats[id];
+      if (!c) return;
+
+      const confirmOverlay = document.getElementById("confirmOverlay");
+      const confirmText = document.getElementById("confirmText");
+      const cancelBtn = document.getElementById("confirmCancel");
+      const deleteBtn = document.getElementById("confirmDelete");
+
+      confirmText.textContent = `Delete "${c.title}"? This can't be undone.`;
+      confirmOverlay.classList.add("show");
+
+      function cleanup() {
+        confirmOverlay.classList.remove("show");
+        cancelBtn.removeEventListener("click", onCancel);
+        deleteBtn.removeEventListener("click", onDelete);
+        confirmOverlay.removeEventListener("click", onBackdrop);
+      }
+      function onCancel() { cleanup(); }
+      function onBackdrop(e) { if (e.target === confirmOverlay) cleanup(); }
+      function onDelete() {
+        cleanup();
+        delete chats[id];
+        queue = queue.filter(j => j.chatId !== id);
+        if (id === currentId) {
+          const rest = sortedChats();
+          if (rest.length) currentId = rest[0].id; else startNewChat();
+        }
+        saveChats();
+        afterSwitch();
+      }
+
+      cancelBtn.addEventListener("click", onCancel);
+      deleteBtn.addEventListener("click", onDelete);
+      confirmOverlay.addEventListener("click", onBackdrop);
     }
 
     /* ---------- Sidebar list rendering ---------- */
@@ -412,18 +475,6 @@
       afterSwitch();
     }
 
-    function deleteChat(id) {
-      if (!confirm("Delete this chat?")) return;
-      delete chats[id];
-      queue = queue.filter(j => j.chatId !== id);
-      if (id === currentId) {
-        const rest = sortedChats();
-        if (rest.length) currentId = rest[0].id; else startNewChat();
-      }
-      saveChats();
-      afterSwitch();
-    }
-
     function afterSwitch() {
       pending = [];
       renderPending();
@@ -447,7 +498,7 @@
           pending.push({ name: file.name, kind: "image", dataUrl, base64: dataUrl.split(",")[1] });
         } else if (TEXT_EXT.test(file.name)) {
           const text = await readAs(file, "text");
-          pending.push({ name: file.name, kind: "text", text: text.slice(0, 20000) });
+          pending.push({ name: file.name, kind: "text", text: text.slice(0, 4000) });
         } else {
           alert("Unsupported file: " + file.name);
         }
@@ -526,7 +577,6 @@
       renderChat();
     }
 
-    // Draws the whole current chat: messages, then the typing bubble, then queued messages
     function renderChat(animateLast = false) {
       log.innerHTML = "";
       const c = chats[currentId];
@@ -561,14 +611,13 @@
 
     function updateSendBtn() { sendBtn.textContent = busy ? "Queue" : "Send"; }
 
-    // Takes the next waiting message and gets a reply for it, one at a time
     async function processNext() {
       if (busy) return;
       const job = queue.shift();
       if (!job) return;
 
       const chat = chats[job.chatId];
-      if (!chat) return processNext();   // chat was deleted while waiting
+      if (!chat) return processNext();
 
       chat.messages.push(job.msg);
       chat.updated = Date.now();
@@ -579,8 +628,7 @@
       renderList();
       if (chat.id === currentId) renderChat(true);
 
-      // The server only uses the last 10 messages anyway; failed replies are left out
-      const payload = chat.messages.filter(m => !m.error).slice(-10).map(m => {
+      const payload = chat.messages.filter(m => !m.error).slice(-6).map(m => {
         const o = { role: m.role, content: m.content };
         if (m.images) o.images = m.images;
         return o;
@@ -613,7 +661,7 @@
         if (chat.id === currentId) renderChat(true);
       }
 
-      processNext();   // start the next waiting message, if any
+      processNext();
     }
 
     form.addEventListener("submit", (e) => {
@@ -628,7 +676,6 @@
 
       const chat = chats[currentId];
 
-      // Typed message + text file contents go to the model
       let content = typed;
       const thumbs = [];
       const fileNames = [];
@@ -655,8 +702,8 @@
       autoGrow();
       renderList();
 
-      if (busy) renderChat();   // shows the new message as "Queued"
-      else processNext();       // nothing running, so start right away
+      if (busy) renderChat();
+      else processNext();
       input.focus();
     });
 
@@ -669,7 +716,6 @@
 
     input.addEventListener("input", autoGrow);
 
-    // Enter sends, Shift+Enter adds a new line
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
